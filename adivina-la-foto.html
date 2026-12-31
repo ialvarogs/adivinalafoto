@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Adivina la foto</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:#1d2b64;color:#fff;font-family:system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{height:100%;max-width:480px;margin:auto;display:flex;flex-direction:column;gap:12px;padding:16px;text-align:center}
+[hidden]{display:none!important}
+h1{font-size:2.6rem;margin-top:8vh}
+button{font:700 1.3rem system-ui,sans-serif;border:0;border-radius:18px;padding:18px;background:#ffd23f;color:#1d2b64}
+button:disabled{opacity:.5}
+.fila{display:flex;gap:12px}.fila button{flex:1}
+.no{background:#ff7b72}.si{background:#6ee7a0}
+#top{display:flex;justify-content:space-between;font:700 1.6rem system-ui}
+#foto{flex:1;min-height:0;width:100%;object-fit:contain;background:#fff;border-radius:18px}
+#nombre{font-size:2rem}
+.big{margin:auto;font-size:7rem;font-weight:800}
+#lista{overflow:auto;flex:1;list-style:none;padding:0;font-size:1.2rem;line-height:2}
+</style>
+</head>
+<body>
+<main id="inicio">
+  <h1>Adivina la foto</h1>
+  <p>Ponte el teléfono en la frente. Los demás ven la foto y te dan pistas sin decir el nombre.</p>
+  <p>Elige una categoría (60 segundos):</p>
+  <div id="cats" style="display:flex;flex-direction:column;gap:12px;margin-top:auto"></div>
+  <p id="error" role="alert"></p>
+</main>
+<main id="cuenta" hidden><p class="big" id="num"></p></main>
+<main id="juego" hidden>
+  <div id="top"><span id="tiempo"></span><span id="puntos"></span></div>
+  <img id="foto" alt="Foto a adivinar">
+  <p id="nombre"></p>
+  <div class="fila"><button class="no" id="pasar">Pasar</button><button class="si" id="ok">¡Adivinó!</button></div>
+</main>
+<main id="fin" hidden>
+  <h1 id="total"></h1>
+  <ul id="lista"></ul>
+  <button id="volver">Jugar otra vez</button>
+</main>
+<script>
+const C={
+ "Animales":"Lion:León,Elephant:Elefante,Giraffe:Jirafa,Giant panda:Panda,Penguin:Pingüino,Dolphin:Delfín,Kangaroo:Canguro,Owl:Búho,Octopus:Pulpo,Zebra:Cebra,Crocodile:Cocodrilo,Llama:Llama,Koala:Koala,Flamingo:Flamenco,Shark:Tiburón,Sloth:Perezoso",
+ "Comidas":"Pizza:Pizza,Hamburger:Hamburguesa,Sushi:Sushi,Empanada:Empanada,Ice cream:Helado,Banana:Plátano,Watermelon:Sandía,Avocado:Palta,French fries:Papas fritas,Hot dog:Completo / hot dog,Pancake:Panqueque,Strawberry:Frutilla,Popcorn:Cabritas,Chocolate:Chocolate",
+ "Objetos":"Bicycle:Bicicleta,Umbrella:Paraguas,Guitar:Guitarra,Scissors:Tijeras,Computer keyboard:Teclado,Clock:Reloj,Backpack:Mochila,Key (lock):Llave,Camera:Cámara,Glasses:Lentes,Toothbrush:Cepillo de dientes,Hammer:Martillo,Candle:Vela,Piano:Piano"
+};
+const $=id=>document.getElementById(id);
+const ver=id=>document.querySelectorAll("main").forEach(m=>m.hidden=m.id!==id);
+let mazo,actual,historial,seg,reloj,ocupado;
+
+for(const n in C){
+  const b=document.createElement("button");
+  b.textContent=n; b.onclick=()=>empezar(n); $("cats").append(b);
+}
+async function carta(){
+  while(mazo.length){
+    const [t,es]=mazo.pop().split(":");
+    try{
+      const r=await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(t));
+      const url=(await r.json()).thumbnail.source;
+      const img=new Image(); img.src=url; await img.decode();
+      return {url,es};
+    }catch(e){}
+  }
+  return null;
+}
+async function empezar(cat){
+  const botones=$("cats").querySelectorAll("button");
+  botones.forEach(b=>b.disabled=true); $("error").textContent="Cargando foto…";
+  mazo=C[cat].split(",").sort(()=>Math.random()-.5);
+  const primera=await carta();
+  botones.forEach(b=>b.disabled=false); $("error").textContent="";
+  if(!primera){$("error").textContent="No se pudieron cargar las fotos. Revisa tu conexión e intenta otra vez.";return}
+  historial=[]; ver("cuenta");
+  for(let i=3;i;i--){$("num").textContent=i; await new Promise(r=>setTimeout(r,1000))}
+  seg=60; ocupado=false; mostrar(primera); pintar(); ver("juego");
+  reloj=setInterval(()=>{seg--;pintar();if(seg<=0)terminar()},1000);
+}
+function mostrar(c){actual=c;$("foto").src=c.url;$("nombre").textContent=c.es}
+function pintar(){
+  $("tiempo").textContent=seg+" s";
+  $("puntos").textContent="Puntos: "+historial.filter(h=>h.ok).length;
+}
+async function marcar(ok){
+  if(ocupado||seg<=0)return; ocupado=true;
+  historial.push({es:actual.es,ok}); pintar(); navigator.vibrate?.(ok?80:[40,40,40]);
+  const c=await carta();
+  if(seg>0){c?mostrar(c):terminar()}
+  ocupado=false;
+}
+function terminar(){
+  clearInterval(reloj); seg=0;
+  $("total").textContent=historial.filter(h=>h.ok).length+" puntos";
+  $("lista").replaceChildren(...historial.map(h=>{
+    const li=document.createElement("li"); li.textContent=(h.ok?"✅ ":"⏭️ ")+h.es; return li;
+  }));
+  ver("fin");
+}
+$("ok").onclick=()=>marcar(true);
+$("pasar").onclick=()=>marcar(false);
+$("volver").onclick=()=>ver("inicio");
+</script>
+</body>
+</html>
